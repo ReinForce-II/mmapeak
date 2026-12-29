@@ -26,13 +26,39 @@ using namespace nvcuda::wmma;
 #define N_LOOP_CALIB 128
 #define DEFAULT_TARGET_TIME 3.0f
 
+template <typename T, int M, int N, int K>
+__device__ void init_accumulator(fragment<accumulator, M, N, K, T> &d)
+{
+#pragma unroll
+    for (int i = 0; i < d.num_elements; ++i)
+    {
+        d.x[i] = static_cast<T>(i + 1);
+    }
+}
+
+__device__ void init_accumulator(uint32_t (&d)[4])
+{
+#pragma unroll
+    for (int i = 0; i < 4; ++i)
+    {
+        d[i] = __float_as_uint(static_cast<float>(i + 1));
+    }
+}
+
+__device__ void init_accumulator(uint32_t (&d)[2])
+{
+    // PTX packs two FP16 accumulators per register, low half first.
+    d[0] = 0x40003c00u; // 1, 2
+    d[1] = 0x44004200u; // 3, 4
+}
+
 template <typename InputType, typename OutputType, unsigned M, unsigned N, unsigned K>
 __device__ void mma_(OutputType *data)
 {
     fragment<accumulator, M, N, K, OutputType> d;
     fragment<matrix_a, M, N, K, InputType, row_major> a;
     fragment<matrix_b, M, N, K, InputType, col_major> b;
-    fill_fragment(d, 0);
+    init_accumulator(d);
     fill_fragment(a, 0);
     fill_fragment(b, 0);
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -65,7 +91,7 @@ __device__ void mma_s4_(OutputType *data)
     fragment<accumulator, M, N, K, OutputType> d;
     fragment<matrix_a, M, N, K, InputType, row_major> a;
     fragment<matrix_b, M, N, K, InputType, col_major> b;
-    fill_fragment(d, 0);
+    init_accumulator(d);
     fill_fragment(a, 0);
     fill_fragment(b, 0);
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -80,7 +106,8 @@ __device__ void mma_s4_(OutputType *data)
 #if ENABLE_BLACKWELL
 __device__ void mma_mxf4mxf4f32_16_8_64_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     uint32_t sa = 0;
@@ -112,7 +139,8 @@ __device__ void mma_mxf4mxf4f32_16_8_64_(float *data)
 
 __device__ void mma_nvf4nvf4f32_16_8_64_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     uint32_t sa = 0;
@@ -144,7 +172,8 @@ __device__ void mma_nvf4nvf4f32_16_8_64_(float *data)
 
 __device__ void mma_f4f4f16_16_8_32_(half *data)
 {
-    uint32_t d[2] = {0};
+    uint32_t d[2];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -164,7 +193,8 @@ __device__ void mma_f4f4f16_16_8_32_(half *data)
 
 __device__ void mma_f4f4f32_16_8_32_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -186,7 +216,8 @@ __device__ void mma_f4f4f32_16_8_32_(float *data)
 
 __device__ void mma_f6f6f16_16_8_32_(half *data)
 {
-    uint32_t d[2] = {0};
+    uint32_t d[2];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -206,7 +237,8 @@ __device__ void mma_f6f6f16_16_8_32_(half *data)
 
 __device__ void mma_f6f6f32_16_8_32_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -228,7 +260,8 @@ __device__ void mma_f6f6f32_16_8_32_(float *data)
 
 __device__ void mma_mxf6mxf6f32_16_8_32_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     uint32_t sa = 0;
@@ -260,7 +293,8 @@ __device__ void mma_mxf6mxf6f32_16_8_32_(float *data)
 
 __device__ void mma_mxf8mxf8f32_16_8_32_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     uint32_t sa = 0;
@@ -294,7 +328,8 @@ __device__ void mma_mxf8mxf8f32_16_8_32_(float *data)
 #if __CUDA_ARCH__ >= 890
 __device__ void mma_f8f8f16_16_8_32_(half *data)
 {
-    uint32_t d[2] = {0};
+    uint32_t d[2];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -314,7 +349,8 @@ __device__ void mma_f8f8f16_16_8_32_(half *data)
 
 __device__ void mma_f8f8f32_16_8_32_(float *data)
 {
-    uint32_t d[4] = {0};
+    uint32_t d[4];
+    init_accumulator(d);
     uint32_t a[4] = {0};
     uint32_t b[2] = {0};
     for (unsigned k = 0; k < N_LOOP_INTERNAL; k++)
@@ -571,9 +607,8 @@ inline void cudaCheckError_(const char *file, int line)
 }
 
 template <typename OutputType, unsigned M, unsigned N, unsigned K>
-void run(void *kernel, float targetTime)
+void run(void *kernel, float targetTime, int num_tb)
 {
-    const int num_tb = 512;
     const int num_warps_per_tb = 4;
     const int warp_size = 32;
     dim3 grid(num_tb);
@@ -637,9 +672,8 @@ void run(void *kernel, float targetTime)
 }
 
 template <typename OutputType>
-void run_fma(void *kernel, const char *label, float targetTime)
+void run_fma(void *kernel, const char *label, float targetTime, int num_tb)
 {
-    const int num_tb = 512;
     const int num_warps_per_tb = 4;
     const int warp_size = 32;
     dim3 grid(num_tb);
@@ -778,66 +812,67 @@ int main(int argc, char **argv)
 
         cudaSetDevice(i);
         cudaCheckError();
+        const int num_tb = 4 * prop.multiProcessorCount;
 
         printf("Running benchmarks with target time: %.1f seconds\n", targetTime);
 
         print_heading("INT", '=');
         printf("- mma_s4s4s32_8_8_32\n");
-        run<int, 8, 8, 32>((void *)mma_s4s4s32_8_8_32, targetTime);
+        run<int, 8, 8, 32>((void *)mma_s4s4s32_8_8_32, targetTime, num_tb);
         printf("- mma_s8s8s32_16_16_16\n");
-        run<int, 16, 16, 16>((void *)mma_s8s8s32_16_16_16, targetTime);
+        run<int, 16, 16, 16>((void *)mma_s8s8s32_16_16_16, targetTime, num_tb);
         printf("- mma_s8s8s32_32_8_16\n");
-        run<int, 32, 8, 16>((void *)mma_s8s8s32_32_8_16, targetTime);
+        run<int, 32, 8, 16>((void *)mma_s8s8s32_32_8_16, targetTime, num_tb);
 
         print_heading("FP4", '-');
         printf("- mma_mxf4mxf4f32_16_8_64\n");
-        run<float, 16, 8, 64>((void *)mma_mxf4mxf4f32_16_8_64, targetTime);
+        run<float, 16, 8, 64>((void *)mma_mxf4mxf4f32_16_8_64, targetTime, num_tb);
         printf("- mma_nvf4nvf4f32_16_8_64\n");
-        run<float, 16, 8, 64>((void *)mma_nvf4nvf4f32_16_8_64, targetTime);
+        run<float, 16, 8, 64>((void *)mma_nvf4nvf4f32_16_8_64, targetTime, num_tb);
         printf("- mma_f4f4f16_16_8_32\n");
-        run<half, 16, 8, 32>((void *)mma_f4f4f16_16_8_32, targetTime);
+        run<half, 16, 8, 32>((void *)mma_f4f4f16_16_8_32, targetTime, num_tb);
         printf("- mma_f4f4f32_16_8_32\n");
-        run<float, 16, 8, 32>((void *)mma_f4f4f32_16_8_32, targetTime);
+        run<float, 16, 8, 32>((void *)mma_f4f4f32_16_8_32, targetTime, num_tb);
 
         print_heading("FP6", '-');
         printf("- mma_f6f6f16_16_8_32\n");
-        run<half, 16, 8, 32>((void *)mma_f6f6f16_16_8_32, targetTime);
+        run<half, 16, 8, 32>((void *)mma_f6f6f16_16_8_32, targetTime, num_tb);
         printf("- mma_f6f6f32_16_8_32\n");
-        run<float, 16, 8, 32>((void *)mma_f6f6f32_16_8_32, targetTime);
+        run<float, 16, 8, 32>((void *)mma_f6f6f32_16_8_32, targetTime, num_tb);
         printf("- mma_mxf6mxf6f32_16_8_32\n");
-        run<float, 16, 8, 32>((void *)mma_mxf6mxf6f32_16_8_32, targetTime);
+        run<float, 16, 8, 32>((void *)mma_mxf6mxf6f32_16_8_32, targetTime, num_tb);
 
         print_heading("FP8", '-');
         printf("- mma_mxf8mxf8f32_16_8_32\n");
-        run<float, 16, 8, 32>((void *)mma_mxf8mxf8f32_16_8_32, targetTime);
+        run<float, 16, 8, 32>((void *)mma_mxf8mxf8f32_16_8_32, targetTime, num_tb);
         printf("- mma_f8f8f16_16_8_32\n");
-        run<half, 16, 8, 32>((void *)mma_f8f8f16_16_8_32, targetTime);
+        run<half, 16, 8, 32>((void *)mma_f8f8f16_16_8_32, targetTime, num_tb);
         printf("- mma_f8f8f32_16_8_32\n");
-        run<float, 16, 8, 32>((void *)mma_f8f8f32_16_8_32, targetTime);
+        run<float, 16, 8, 32>((void *)mma_f8f8f32_16_8_32, targetTime, num_tb);
 
         print_heading("FP16", '-');
         printf("- mma_f16f16f16_16_16_16\n");
-        run<half, 16, 16, 16>((void *)mma_f16f16f16_16_16_16, targetTime);
+        run<half, 16, 16, 16>((void *)mma_f16f16f16_16_16_16, targetTime, num_tb);
         printf("- mma_f16f16f16_32_8_16\n");
-        run<half, 32, 8, 16>((void *)mma_f16f16f16_32_8_16, targetTime);
+        run<half, 32, 8, 16>((void *)mma_f16f16f16_32_8_16, targetTime, num_tb);
         printf("- mma_f16f16f32_16_16_16\n");
-        run<float, 16, 16, 16>((void *)mma_f16f16f32_16_16_16, targetTime);
+        run<float, 16, 16, 16>((void *)mma_f16f16f32_16_16_16, targetTime, num_tb);
         printf("- mma_f16f16f32_32_8_16\n");
-        run<float, 32, 8, 16>((void *)mma_f16f16f32_32_8_16, targetTime);
+        run<float, 32, 8, 16>((void *)mma_f16f16f32_32_8_16, targetTime, num_tb);
         printf("- mma_bf16bf16f32_16_16_16\n");
-        run<float, 16, 16, 16>((void *)mma_bf16bf16f32_16_16_16, targetTime);
+        run<float, 16, 16, 16>((void *)mma_bf16bf16f32_16_16_16, targetTime, num_tb);
         printf("- mma_bf16bf16f32_32_8_16\n");
-        run<float, 32, 8, 16>((void *)mma_bf16bf16f32_32_8_16, targetTime);
+        run<float, 32, 8, 16>((void *)mma_bf16bf16f32_32_8_16, targetTime, num_tb);
 
         print_heading("FP32", '-');
         printf("- mma_tf32tf32f32_16_16_8\n");
-        run<float, 16, 16, 8>((void *)mma_tf32tf32f32_16_16_8, targetTime);
+        run<float, 16, 16, 8>((void *)mma_tf32tf32f32_16_16_8, targetTime, num_tb);
         printf("- fma_fp32 (scalar)\n");
-        run_fma<float>((void *)fma_fp32, "fma_fp32", targetTime);
+        run_fma<float>((void *)fma_fp32, "fma_fp32", targetTime, num_tb);
 
         print_heading("FP64", '-');
         printf("- fma_fp64 (scalar)\n");
-        run_fma<double>((void *)fma_fp64, "fma_fp64", targetTime);
+        run_fma<double>((void *)fma_fp64, "fma_fp64", targetTime, num_tb);
     }
     return 0;
 }
