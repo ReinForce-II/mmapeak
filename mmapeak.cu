@@ -371,6 +371,75 @@ __device__ void mma_f8f8f32_16_8_32_(float *data)
 }
 #endif
 
+template <int M, int K, bool UseAnd>
+__global__ void bmma(void *data, int *rc)
+{
+#if __CUDA_ARCH__ < 800
+    if constexpr (UseAnd || M != 8)
+    {
+        if (blockIdx.x == 0 && threadIdx.x == 0 && threadIdx.y == 0)
+            *rc = 1;
+        return;
+    }
+#endif
+    constexpr int elements = M * 8 / 32;
+    int d[elements];
+#pragma unroll
+    for (int i = 0; i < elements; ++i)
+        d[i] = i + 1;
+
+    // Each 32-bit pair contributes 16 set bits for XOR and 8 for AND.
+    const uint32_t a = 0xaaaaaaaau;
+    const uint32_t b = 0xccccccccu;
+    for (unsigned k = 0; k < N_LOOP_INTERNAL; ++k)
+    {
+        if constexpr (M == 8)
+        {
+            if constexpr (UseAnd)
+                asm volatile("mma.sync.aligned.m8n8k128.row.col.s32.b1.b1.s32.and.popc "
+                             "{%0,%1}, {%2}, {%3}, {%0,%1};"
+                             : "+r"(d[0]), "+r"(d[1]) : "r"(a), "r"(b));
+            else
+                asm volatile("mma.sync.aligned.m8n8k128.row.col.s32.b1.b1.s32.xor.popc "
+                             "{%0,%1}, {%2}, {%3}, {%0,%1};"
+                             : "+r"(d[0]), "+r"(d[1]) : "r"(a), "r"(b));
+        }
+        else if constexpr (K == 128)
+        {
+            if constexpr (UseAnd)
+                asm volatile("mma.sync.aligned.m16n8k128.row.col.s32.b1.b1.s32.and.popc "
+                             "{%0,%1,%2,%3}, {%4,%4}, {%5}, {%0,%1,%2,%3};"
+                             : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]) : "r"(a), "r"(b));
+            else
+                asm volatile("mma.sync.aligned.m16n8k128.row.col.s32.b1.b1.s32.xor.popc "
+                             "{%0,%1,%2,%3}, {%4,%4}, {%5}, {%0,%1,%2,%3};"
+                             : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]) : "r"(a), "r"(b));
+        }
+        else
+        {
+            if constexpr (UseAnd)
+                asm volatile("mma.sync.aligned.m16n8k256.row.col.s32.b1.b1.s32.and.popc "
+                             "{%0,%1,%2,%3}, {%4,%4,%4,%4}, {%5,%5}, {%0,%1,%2,%3};"
+                             : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]) : "r"(a), "r"(b));
+            else
+                asm volatile("mma.sync.aligned.m16n8k256.row.col.s32.b1.b1.s32.xor.popc "
+                             "{%0,%1,%2,%3}, {%4,%4,%4,%4}, {%5,%5}, {%0,%1,%2,%3};"
+                             : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]) : "r"(a), "r"(b));
+        }
+        __syncwarp();
+    }
+    if (blockIdx.x == 0)
+    {
+        const int idx = threadIdx.y * blockDim.x + threadIdx.x;
+        int *out = static_cast<int *>(data) + idx * elements;
+#pragma unroll
+        for (int i = 0; i < elements; ++i)
+            out[i] = d[i];
+        if (idx == 0)
+            *rc = 0;
+    }
+}
+
 __global__ void mma_s4s4s32_8_8_32(void *data, int *rc)
 {
     mma_s4_<experimental::precision::s4, int, 8, 8, 32>((int *)data);
@@ -671,6 +740,15 @@ void run(void *kernel, float targetTime, int num_tb)
     cudaCheckError();
 }
 
+template <int M, int K>
+void run_bmma(float targetTime, int num_tb)
+{
+    printf("- bmma_b1b1s32_xor_popc_%d_8_%d\n", M, K);
+    run<int, M, 8, K>((void *)bmma<M, K, false>, targetTime, num_tb);
+    printf("- bmma_b1b1s32_and_popc_%d_8_%d\n", M, K);
+    run<int, M, 8, K>((void *)bmma<M, K, true>, targetTime, num_tb);
+}
+
 template <typename OutputType>
 void run_fma(void *kernel, const char *label, float targetTime, int num_tb)
 {
@@ -815,6 +893,11 @@ int main(int argc, char **argv)
         const int num_tb = 4 * prop.multiProcessorCount;
 
         printf("Running benchmarks with target time: %.1f seconds\n", targetTime);
+
+        print_heading("BMMA", '=');
+        run_bmma<8, 128>(targetTime, num_tb);
+        run_bmma<16, 128>(targetTime, num_tb);
+        run_bmma<16, 256>(targetTime, num_tb);
 
         print_heading("INT", '=');
         printf("- mma_s4s4s32_8_8_32\n");

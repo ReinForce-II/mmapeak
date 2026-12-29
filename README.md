@@ -5,6 +5,7 @@ MMAPEAK is a CUDA-based benchmarking tool designed to measure the peak performan
 ## Overview
 
 This tool measures the throughput of NVIDIA's Tensor Core dense operations using different precision formats:
+- 1-bit binary (BMMA, XOR/AND with population count and INT32 accumulation)
 - 4-bit integer (Int4)
 - 4-bit floating point (FP4)
 - 4-bit floating point with group scale (MXFP4 G32, NVFP4 G16)
@@ -42,6 +43,15 @@ Please use CUDA Toolkit version 12.8.1 (or later) instead of 12.8.0 to ensure co
 
 - `-t <seconds>`: Set target time for benchmarks in seconds (default: 3.0)
 - `-h, --help`: Show help message
+
+### Binary MMA
+
+BMMA measures `xor.popc` and `and.popc` on 8×8×128, 16×8×128, and 16×8×256 tiles.
+SM75 supports only 8×8×128 XOR; the other cases require SM80 or newer.
+
+The reported rate counts two operations per bit pair (`2 × M × N × K` per warp instruction).
+This is logical throughput, not a count of native BMMA instructions. For example, CUDA 13.0
+can translate XOR into multiple AND instructions on SM90 and use INT8 MMA on SM120.
 
 ## Example Output
 
