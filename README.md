@@ -21,11 +21,25 @@ This tool measures the throughput of NVIDIA's Tensor Core dense operations using
 
 ### Using CMake
 
+With CMake 3.18 or later and `nvcc` on `PATH`, run from the repository root:
+
 ```bash
-mkdir build && cd build
-cmake ..
-make
+cmake -S . -B build
+cmake --build build
 ```
+
+To select a specific CUDA Toolkit, pass its installation directory (the parent
+of `bin/nvcc`). On WSL2, use the Linux toolkit installed inside the distribution:
+
+```bash
+cmake -S . -B build-13 -DCUDAToolkit_ROOT=/usr/local/cuda-13.0
+cmake --build build-13
+```
+
+You can also set `CUDAToolkit_ROOT` in the environment. An explicit
+`-DCMAKE_CUDA_COMPILER=/path/to/nvcc` takes precedence. Without a toolkit root,
+CMake honors `CUDACXX` before searching `PATH`. Use a fresh build directory
+when switching toolkits because CMake caches the compiler.
 
 #### Note
 
